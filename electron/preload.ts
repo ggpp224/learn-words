@@ -7,8 +7,8 @@ import {
 
 const api: LearnWordsApi = {
   listWordbooks: () => ipcRenderer.invoke(IpcChannels.wordbookList),
-  listWordsByBook: (wordbookId) =>
-    ipcRenderer.invoke(IpcChannels.wordListByBook, wordbookId),
+  listWordsByBook: (wordbookId, filter) =>
+    ipcRenderer.invoke(IpcChannels.wordListByBook, wordbookId, filter),
   listWrongReviewWords: () => ipcRenderer.invoke(IpcChannels.wordListWrong),
   recordWrongWord: (wordId, wrongInput) =>
     ipcRenderer.invoke(IpcChannels.wrongWordRecord, wordId, wrongInput ?? null),

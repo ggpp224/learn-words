@@ -32,6 +32,8 @@ export function DictationPage() {
     mode,
   } = useDictationStore()
   const selectedWordbookId = useWordBankStore((s) => s.selectedWordbookId)
+  const wordFilter = useWordBankStore((s) => s.filter)
+  const isScopedBook = useWordBankStore((s) => s.isScopedBook)
 
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -86,7 +88,12 @@ export function DictationPage() {
           {selectedWordbookId !== null && (
             <button
               type="button"
-              onClick={() => void startFromWordbook(selectedWordbookId)}
+              onClick={() =>
+                void startFromWordbook(
+                  selectedWordbookId,
+                  isScopedBook() ? wordFilter : undefined,
+                )
+              }
             >
               重开词库
             </button>

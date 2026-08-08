@@ -154,6 +154,51 @@ input {
 }
 
 .wordbook-meta,
+.wordbook-item .muted {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.scope-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  align-items: end;
+  margin: 18px 0 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface) 88%, white);
+}
+
+.filter-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.filter-field select {
+  min-width: 120px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  background: white;
+  color: var(--ink);
+  font: inherit;
+}
+
+.filter-count {
+  margin: 0;
+  align-self: center;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+button.ghost {
+  background: transparent;
+  border: 1px dashed var(--line);
+  color: var(--muted);
+}
 .muted {
   color: var(--muted);
 }

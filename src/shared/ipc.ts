@@ -6,6 +6,18 @@ export interface Word {
   spelling: string
   phonetic: string | null
   meaning: string
+  grade: number | null
+  term: number | null
+  unit: number | null
+  lesson: number | null
+  unitTitle: string | null
+}
+
+export interface WordListFilter {
+  grade?: number | null
+  term?: number | null
+  unit?: number | null
+  lesson?: number | null
 }
 
 export interface Wordbook {
@@ -55,7 +67,10 @@ export type IpcChannel = (typeof IpcChannels)[keyof typeof IpcChannels]
 
 export interface LearnWordsApi {
   listWordbooks(): Promise<Wordbook[]>
-  listWordsByBook(wordbookId: number): Promise<Word[]>
+  listWordsByBook(
+    wordbookId: number,
+    filter?: WordListFilter,
+  ): Promise<Word[]>
   listWrongReviewWords(): Promise<Word[]>
   recordWrongWord(
     wordId: number,

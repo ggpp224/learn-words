@@ -5,6 +5,7 @@ import {
   type SessionWord,
 } from '@/domain/DictationSession'
 import { VoiceCommandParser } from '@/domain/VoiceCommandParser'
+import type { WordListFilter } from '@/shared/ipc'
 import { BrowserTtsAdapter } from '@/infrastructure/tts/BrowserTtsAdapter'
 import {
   LocalKwsRecognizerAdapter,
@@ -42,7 +43,10 @@ interface DictationStoreState {
   recognizer: LocalKwsRecognizerAdapter | null
   setAnswer: (value: string) => void
   setShowMeaning: (value: boolean) => void
-  startFromWordbook: (wordbookId: number) => Promise<void>
+  startFromWordbook: (
+    wordbookId: number,
+    filter?: WordListFilter,
+  ) => Promise<void>
   startFromWrongBook: () => Promise<void>
   submitAnswer: () => Promise<void>
   markUnknown: () => Promise<void>
@@ -235,8 +239,8 @@ export const useDictationStore = create<DictationStoreState>((set, get) => ({
     set({ showMeaning: value })
   },
 
-  async startFromWordbook(wordbookId) {
-    const words = await window.learnWords.listWordsByBook(wordbookId)
+  async startFromWordbook(wordbookId, filter) {
+    const words = await window.learnWords.listWordsByBook(wordbookId, filter)
     const shuffled = [...words].sort(() => Math.random() - 0.5)
     await beginSession(shuffled, 'wordbook', get, set)
   },

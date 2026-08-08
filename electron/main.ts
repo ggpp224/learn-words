@@ -52,6 +52,11 @@ function toWord(row: {
   spelling: string
   phonetic: string | null
   meaning: string
+  grade: number | null
+  term: number | null
+  unit: number | null
+  lesson: number | null
+  unit_title: string | null
 }): Word {
   return {
     id: row.id,
@@ -59,6 +64,11 @@ function toWord(row: {
     spelling: row.spelling,
     phonetic: row.phonetic,
     meaning: row.meaning,
+    grade: row.grade,
+    term: row.term,
+    unit: row.unit,
+    lesson: row.lesson,
+    unitTitle: row.unit_title,
   }
 }
 
@@ -167,8 +177,17 @@ function registerIpc(): void {
 
   ipcMain.handle(
     IpcChannels.wordListByBook,
-    (_event: IpcMainInvokeEvent, wordbookId: number) => {
-      return getRepo().listWordsByBook(wordbookId).map(toWord)
+    (
+      _event: IpcMainInvokeEvent,
+      wordbookId: number,
+      filter?: {
+        grade?: number | null
+        term?: number | null
+        unit?: number | null
+        lesson?: number | null
+      },
+    ) => {
+      return getRepo().listWordsByBook(wordbookId, filter ?? {}).map(toWord)
     },
   )
 
