@@ -1,0 +1,38 @@
+# Dependencies
+node_modules/
+
+# Build
+dist/
+dist-electron/
+release/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+npm-debug.log*
+
+# Env
+.env
+.env.local
+
+# Test / coverage
+coverage/
+
+# Electron
+*.asar
+
+# Local speech models (downloaded via npm run models:download)
+resources/models/kws/
+resources/models/asr/
+resources/models/vad/
+resources/models/**/*.tar.bz2
+resources/models/**/*.tar.gz

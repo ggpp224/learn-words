@@ -1,0 +1,89 @@
+/** Shared IPC contracts between main and renderer. */
+
+export interface Word {
+  id: number
+  wordbookId: number
+  spelling: string
+  phonetic: string | null
+  meaning: string
+}
+
+export interface Wordbook {
+  id: number
+  name: string
+  createdAt: number
+  wordCount: number
+}
+
+export interface WrongWord {
+  wordId: number
+  spelling: string
+  phonetic: string | null
+  meaning: string
+  wrongCount: number
+  lastWrongAt: number
+  /** Last typed wrong spelling; null when marked as unknown. */
+  lastWrongInput: string | null
+}
+
+export type LocalSpeechStatus =
+  | 'idle'
+  | 'listening'
+  | 'unsupported'
+  | 'denied'
+  | 'error'
+
+export const IpcChannels = {
+  wordbookList: 'wordbook:list',
+  wordListByBook: 'word:listByBook',
+  wordListWrong: 'word:listWrong',
+  wrongWordRecord: 'wrongWord:record',
+  wrongWordList: 'wrongWord:list',
+  seedEnsure: 'seed:ensure',
+  speechStart: 'speech:start',
+  speechStop: 'speech:stop',
+  speechAudioChunk: 'speech:audioChunk',
+  speechSetMuted: 'speech:setMuted',
+  speechReset: 'speech:reset',
+  speechKeyword: 'speech:keyword',
+  speechTranscript: 'speech:transcript',
+  speechStatus: 'speech:status',
+  speechAudioStats: 'speech:audioStats',
+} as const
+
+export type IpcChannel = (typeof IpcChannels)[keyof typeof IpcChannels]
+
+export interface LearnWordsApi {
+  listWordbooks(): Promise<Wordbook[]>
+  listWordsByBook(wordbookId: number): Promise<Word[]>
+  listWrongReviewWords(): Promise<Word[]>
+  recordWrongWord(
+    wordId: number,
+    wrongInput?: string | null,
+  ): Promise<WrongWord>
+  listWrongWords(): Promise<WrongWord[]>
+  ensureSeedData(): Promise<{ seeded: boolean; wordbookId: number }>
+  startLocalSpeech(): Promise<{ ok: boolean; message?: string }>
+  stopLocalSpeech(): Promise<void>
+  sendAudioChunk(sampleRate: number, pcmBase64: string): void
+  setSpeechMuted(muted: boolean): Promise<void>
+  resetSpeechStream(): Promise<void>
+  onSpeechKeyword(handler: (keyword: string) => void): () => void
+  onSpeechTranscript(
+    handler: (payload: { text: string; final: boolean }) => void,
+  ): () => void
+  onSpeechStatus(
+    handler: (payload: { status: LocalSpeechStatus; message?: string }) => void,
+  ): () => void
+  onSpeechAudioStats(
+    handler: (payload: { chunks: number; samples: number }) => void,
+  ): () => void
+}
+
+declare global {
+  interface Window {
+    learnWords: LearnWordsApi
+  }
+}
+
+export {}

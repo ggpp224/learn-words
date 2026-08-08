@@ -1,0 +1,36 @@
+{
+  "name": "learn-words",
+  "version": "0.1.0",
+  "private": true,
+  "description": "本地轻量英语单词默写桌面应用",
+  "main": "dist-electron/main.js",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.json --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "models:download": "node scripts/download-kws-model.mjs",
+    "postinstall": "electron-builder install-app-deps && npm run models:download"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.8.1",
+    "sherpa-onnx-node": "^1.13.4",
+    "zustand": "^5.0.3"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.12",
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "@vitejs/plugin-react": "^4.3.4",
+    "electron": "^34.2.0",
+    "electron-builder": "^25.1.8",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0",
+    "vite-plugin-electron": "^0.29.0",
+    "vite-plugin-electron-renderer": "^0.14.6",
+    "vitest": "^3.0.5"
+  }
+}
