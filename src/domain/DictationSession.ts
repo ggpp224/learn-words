@@ -30,6 +30,7 @@ export type SessionEvent =
   | { type: 'ttsFinished' }
   | { type: 'submit'; answer: string }
   | { type: 'skipByVoice' }
+  | { type: 'goPrevious' }
   | { type: 'markUnknown' }
   | { type: 'advanceAfterJudge' }
   | { type: 'stop' }
@@ -152,6 +153,23 @@ export const DictationSession = {
           return state
         }
         return startSpeaking(state.queue, state.currentIndex + 1, {
+          completedCount: state.completedCount,
+          correctCount: state.correctCount,
+          incorrectCount: state.incorrectCount,
+        })
+      }
+      case 'goPrevious': {
+        if (
+          state.phase !== 'awaitingAnswer' &&
+          state.phase !== 'speaking' &&
+          state.phase !== 'judging'
+        ) {
+          return state
+        }
+        if (!state.current || state.currentIndex <= 0) {
+          return state
+        }
+        return startSpeaking(state.queue, state.currentIndex - 1, {
           completedCount: state.completedCount,
           correctCount: state.correctCount,
           incorrectCount: state.incorrectCount,

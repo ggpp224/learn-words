@@ -1,10 +1,11 @@
-import type { WordListFilter } from '@/shared/ipc'
+import type { EntryKind, WordListFilter } from '@/shared/ipc'
 
 export interface ScopedWord {
   grade: number | null
   term: number | null
   unit: number | null
   lesson: number | null
+  entryKind?: EntryKind | null
 }
 
 export const WordScopeFilter = {
@@ -19,6 +20,12 @@ export const WordScopeFilter = {
       return false
     }
     if (filter.lesson != null && word.lesson !== filter.lesson) {
+      return false
+    }
+    if (
+      filter.entryKind != null &&
+      (word.entryKind ?? null) !== filter.entryKind
+    ) {
       return false
     }
     return true

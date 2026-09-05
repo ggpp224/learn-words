@@ -1,6 +1,7 @@
-export type VoiceCommand = 'next' | 'replay' | null
+export type VoiceCommand = 'next' | 'previous' | 'replay' | null
 
 const CANONICAL_NEXT = ['好了', '下一个', '下一词', '下一题'] as const
+const CANONICAL_PREVIOUS = ['上一个', '上个', '上一词', '上一题'] as const
 const CANONICAL_REPLAY = ['重读', '重新读', '再读一遍', 'repeat'] as const
 
 /**
@@ -26,6 +27,17 @@ const NEXT_ALIASES = new Set<string>([
   '下壹个',
   '下一下',
   '下亿个',
+])
+
+const PREVIOUS_ALIASES = new Set<string>([
+  ...CANONICAL_PREVIOUS,
+  '上壹个',
+  '上一哥',
+  '上移个',
+  '商一个',
+  '伤一个',
+  '上一歌',
+  '上一下',
 ])
 
 const REPLAY_ALIASES = new Set<string>([
@@ -100,18 +112,44 @@ function normalizeTranscript(transcript: string): string {
 export const VoiceCommandParser = {
   /**
    * Map ASR text to a dictation command.
-   * Uses exact match → alias table → short-edit fuzzy match.
-   * This is closed-set command correction, not open-domain ASR rewriting.
+   * Exact / alias match first, then short-edit fuzzy with 上/下 disambiguation
+   * because「上一个」and「下一个」are only one edit apart.
    */
   parse(transcript: string): VoiceCommand {
     const text = normalizeTranscript(transcript)
     if (!text) {
       return null
     }
-    if (REPLAY_ALIASES.has(text) || isCloseToAny(text, CANONICAL_REPLAY)) {
+
+    if (REPLAY_ALIASES.has(text)) {
       return 'replay'
     }
-    if (NEXT_ALIASES.has(text) || isCloseToAny(text, CANONICAL_NEXT)) {
+    if (PREVIOUS_ALIASES.has(text)) {
+      return 'previous'
+    }
+    if (NEXT_ALIASES.has(text)) {
+      return 'next'
+    }
+
+    if (isCloseToAny(text, CANONICAL_REPLAY)) {
+      return 'replay'
+    }
+
+    const closePrevious = isCloseToAny(text, CANONICAL_PREVIOUS)
+    const closeNext = isCloseToAny(text, CANONICAL_NEXT)
+    if (closePrevious && closeNext) {
+      if (text.includes('上')) {
+        return 'previous'
+      }
+      if (text.includes('下') || text.includes('好')) {
+        return 'next'
+      }
+      return null
+    }
+    if (closePrevious) {
+      return 'previous'
+    }
+    if (closeNext) {
       return 'next'
     }
     return null

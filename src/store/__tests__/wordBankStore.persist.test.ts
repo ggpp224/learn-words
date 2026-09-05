@@ -25,10 +25,18 @@ describe('wordbank selection persistence shape', () => {
     memory.clear()
   })
 
-  it('round-trips wordbook name and filter', () => {
+  it('round-trips per-subject wordbook name and filter', () => {
     const payload = {
-      wordbookName: '北师大版小学英语（三年级起点）',
-      filter: { grade: 3, term: 1, unit: 2, lesson: 1 },
+      bySubject: {
+        en: {
+          wordbookName: '北师大版小学英语（三年级起点）',
+          filter: { grade: 3, term: 1, unit: 2, lesson: 1 },
+        },
+        zh: {
+          wordbookName: '小学语文：统编版',
+          filter: { grade: 1, term: 1, entryKind: 'char' },
+        },
+      },
     }
     localStorage.setItem(STORAGE_KEY, JSON.stringify(payload))
     const raw = localStorage.getItem(STORAGE_KEY)

@@ -82,6 +82,34 @@ describe('DictationSession.flow', () => {
     expect(state.incorrectCount).toBe(0)
   })
 
+  it('goes back to previous word without changing scores', () => {
+    let state = DictationSession.reduce(DictationSession.createInitialState(), {
+      type: 'start',
+      words,
+    })
+    state = DictationSession.reduce(state, { type: 'ttsFinished' })
+    state = DictationSession.reduce(state, { type: 'skipByVoice' })
+    expect(state.current?.spelling).toBe('banana')
+
+    state = DictationSession.reduce(state, { type: 'ttsFinished' })
+    state = DictationSession.reduce(state, { type: 'goPrevious' })
+    expect(state.phase).toBe('speaking')
+    expect(state.current?.spelling).toBe('apple')
+    expect(state.currentIndex).toBe(0)
+    expect(state.incorrectCount).toBe(0)
+  })
+
+  it('ignores goPrevious on the first word', () => {
+    let state = DictationSession.reduce(DictationSession.createInitialState(), {
+      type: 'start',
+      words,
+    })
+    state = DictationSession.reduce(state, { type: 'ttsFinished' })
+    const before = state
+    state = DictationSession.reduce(state, { type: 'goPrevious' })
+    expect(state).toEqual(before)
+  })
+
   it('finishes when queue is exhausted', () => {
     let state = DictationSession.reduce(DictationSession.createInitialState(), {
       type: 'start',

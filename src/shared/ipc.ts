@@ -1,5 +1,8 @@
 /** Shared IPC contracts between main and renderer. */
 
+export type Subject = 'en' | 'zh'
+export type EntryKind = 'char' | 'word'
+
 export interface Word {
   id: number
   wordbookId: number
@@ -11,6 +14,7 @@ export interface Word {
   unit: number | null
   lesson: number | null
   unitTitle: string | null
+  entryKind: EntryKind | null
 }
 
 export interface WordListFilter {
@@ -18,6 +22,7 @@ export interface WordListFilter {
   term?: number | null
   unit?: number | null
   lesson?: number | null
+  entryKind?: EntryKind | null
 }
 
 export interface Wordbook {
@@ -25,6 +30,7 @@ export interface Wordbook {
   name: string
   createdAt: number
   wordCount: number
+  subject: Subject
 }
 
 export interface WrongWord {
@@ -66,17 +72,17 @@ export const IpcChannels = {
 export type IpcChannel = (typeof IpcChannels)[keyof typeof IpcChannels]
 
 export interface LearnWordsApi {
-  listWordbooks(): Promise<Wordbook[]>
+  listWordbooks(subject?: Subject): Promise<Wordbook[]>
   listWordsByBook(
     wordbookId: number,
     filter?: WordListFilter,
   ): Promise<Word[]>
-  listWrongReviewWords(): Promise<Word[]>
+  listWrongReviewWords(subject?: Subject): Promise<Word[]>
   recordWrongWord(
     wordId: number,
     wrongInput?: string | null,
   ): Promise<WrongWord>
-  listWrongWords(): Promise<WrongWord[]>
+  listWrongWords(subject?: Subject): Promise<WrongWord[]>
   ensureSeedData(): Promise<{ seeded: boolean; wordbookId: number }>
   startLocalSpeech(): Promise<{ ok: boolean; message?: string }>
   stopLocalSpeech(): Promise<void>

@@ -2,6 +2,9 @@ import Database from 'better-sqlite3'
 import fs from 'node:fs'
 import path from 'node:path'
 
+export type Subject = 'en' | 'zh'
+export type EntryKind = 'char' | 'word'
+
 export interface WordRow {
   id: number
   wordbook_id: number
@@ -13,12 +16,14 @@ export interface WordRow {
   unit: number | null
   lesson: number | null
   unit_title: string | null
+  entry_kind: string | null
 }
 
 export interface WordbookRow {
   id: number
   name: string
   created_at: number
+  subject: Subject
 }
 
 export interface WrongWordRow {
@@ -36,13 +41,15 @@ export interface WordListFilter {
   term?: number | null
   unit?: number | null
   lesson?: number | null
+  entryKind?: EntryKind | null
 }
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS wordbooks (
   id INTEGER PRIMARY KEY,
   name TEXT NOT NULL UNIQUE,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  subject TEXT NOT NULL DEFAULT 'en'
 );
 
 CREATE TABLE IF NOT EXISTS words (
@@ -55,7 +62,8 @@ CREATE TABLE IF NOT EXISTS words (
   term INTEGER,
   unit INTEGER,
   lesson INTEGER,
-  unit_title TEXT
+  unit_title TEXT,
+  entry_kind TEXT
 );
 
 CREATE TABLE IF NOT EXISTS wrong_words (
@@ -77,7 +85,6 @@ export class SqliteRepos {
     this.db = new Database(dbPath)
     this.db.pragma('journal_mode = WAL')
     this.db.pragma('foreign_keys = ON')
-    // Fix interrupted rebuild before CREATE TABLE IF NOT EXISTS words.
     this.recoverPartialWordsMigration()
     this.db.exec(SCHEMA)
     this.migrate()
@@ -94,6 +101,16 @@ export class SqliteRepos {
       )
     }
 
+    const bookCols = this.db
+      .prepare(`PRAGMA table_info(wordbooks)`)
+      .all() as Array<{ name: string }>
+    const bookNames = new Set(bookCols.map((c) => c.name))
+    if (!bookNames.has('subject')) {
+      this.db.exec(
+        `ALTER TABLE wordbooks ADD COLUMN subject TEXT NOT NULL DEFAULT 'en'`,
+      )
+    }
+
     if (!this.tableExists('words')) {
       this.db.exec(`
         CREATE TABLE words (
@@ -106,7 +123,8 @@ export class SqliteRepos {
           term INTEGER,
           unit INTEGER,
           lesson INTEGER,
-          unit_title TEXT
+          unit_title TEXT,
+          entry_kind TEXT
         );
       `)
     }
@@ -121,14 +139,15 @@ export class SqliteRepos {
       'unit',
       'lesson',
       'unit_title',
+      'entry_kind',
     ] as const) {
       if (!wordNames.has(column)) {
-        const type = column === 'unit_title' ? 'TEXT' : 'INTEGER'
+        const type =
+          column === 'unit_title' || column === 'entry_kind' ? 'TEXT' : 'INTEGER'
         this.db.exec(`ALTER TABLE words ADD COLUMN ${column} ${type}`)
       }
     }
 
-    // Rebuild words table when legacy UNIQUE(wordbook_id, spelling) still exists.
     const indexes = this.db
       .prepare(`PRAGMA index_list(words)`)
       .all() as Array<{ name: string; unique: number; origin: string }>
@@ -142,6 +161,8 @@ export class SqliteRepos {
       this.rebuildWordsWithoutLegacyUnique()
     }
 
+    // Recreate scope unique index to include entry_kind.
+    this.db.exec(`DROP INDEX IF EXISTS words_scope_spelling`)
     this.db.exec(`
       CREATE UNIQUE INDEX IF NOT EXISTS words_scope_spelling
       ON words (
@@ -150,6 +171,7 @@ export class SqliteRepos {
         IFNULL(term, 0),
         IFNULL(unit, 0),
         IFNULL(lesson, 0),
+        IFNULL(entry_kind, ''),
         spelling
       );
     `)
@@ -164,7 +186,6 @@ export class SqliteRepos {
     return Boolean(row)
   }
 
-  /** Resume or clean up interrupted words table rebuild. */
   private recoverPartialWordsMigration(): void {
     const hasMigrated = this.tableExists('words_migrated')
     if (!hasMigrated) {
@@ -196,7 +217,6 @@ export class SqliteRepos {
         return
       }
 
-      // Unfinished temp alongside real data — discard temp and retry rebuild.
       this.db.exec(`DROP TABLE words_migrated`)
     } finally {
       this.db.pragma('foreign_keys = ON')
@@ -204,7 +224,6 @@ export class SqliteRepos {
   }
 
   private rebuildWordsWithoutLegacyUnique(): void {
-    // wrong_words.word_id → words.id; must disable FK while dropping words.
     this.db.exec(`DROP INDEX IF EXISTS words_scope_spelling`)
     this.db.pragma('foreign_keys = OFF')
     try {
@@ -222,7 +241,8 @@ export class SqliteRepos {
           term INTEGER,
           unit INTEGER,
           lesson INTEGER,
-          unit_title TEXT
+          unit_title TEXT,
+          entry_kind TEXT
         );
       `)
 
@@ -236,7 +256,7 @@ export class SqliteRepos {
       this.db.exec(`
         INSERT INTO words_migrated (
           id, wordbook_id, spelling, phonetic, meaning,
-          grade, term, unit, lesson, unit_title
+          grade, term, unit, lesson, unit_title, entry_kind
         )
         SELECT
           id,
@@ -248,7 +268,8 @@ export class SqliteRepos {
           ${pick('term')},
           ${pick('unit')},
           ${pick('lesson')},
-          ${pick('unit_title')}
+          ${pick('unit_title')},
+          ${pick('entry_kind')}
         FROM words;
         DROP TABLE words;
         ALTER TABLE words_migrated RENAME TO words;
@@ -278,11 +299,28 @@ export class SqliteRepos {
     return row.c
   }
 
-  listWordbooks(): Array<WordbookRow & { word_count: number }> {
+  listWordbooks(
+    subject?: Subject | null,
+  ): Array<WordbookRow & { word_count: number }> {
+    if (subject) {
+      return this.db
+        .prepare(
+          `
+          SELECT wb.id, wb.name, wb.created_at, wb.subject,
+                 COUNT(w.id) AS word_count
+          FROM wordbooks wb
+          LEFT JOIN words w ON w.wordbook_id = wb.id
+          WHERE wb.subject = ?
+          GROUP BY wb.id
+          ORDER BY wb.id
+          `,
+        )
+        .all(subject) as Array<WordbookRow & { word_count: number }>
+    }
     return this.db
       .prepare(
         `
-        SELECT wb.id, wb.name, wb.created_at,
+        SELECT wb.id, wb.name, wb.created_at, wb.subject,
                COUNT(w.id) AS word_count
         FROM wordbooks wb
         LEFT JOIN words w ON w.wordbook_id = wb.id
@@ -295,18 +333,27 @@ export class SqliteRepos {
 
   findWordbookByName(name: string): WordbookRow | undefined {
     return this.db
-      .prepare(`SELECT id, name, created_at FROM wordbooks WHERE name = ?`)
+      .prepare(
+        `SELECT id, name, created_at, subject FROM wordbooks WHERE name = ?`,
+      )
       .get(name) as WordbookRow | undefined
   }
 
-  createWordbook(name: string, createdAt: number): WordbookRow {
+  createWordbook(
+    name: string,
+    createdAt: number,
+    subject: Subject = 'en',
+  ): WordbookRow {
     const result = this.db
-      .prepare(`INSERT INTO wordbooks (name, created_at) VALUES (?, ?)`)
-      .run(name, createdAt)
+      .prepare(
+        `INSERT INTO wordbooks (name, created_at, subject) VALUES (?, ?, ?)`,
+      )
+      .run(name, createdAt, subject)
     return {
       id: Number(result.lastInsertRowid),
       name,
       created_at: createdAt,
+      subject,
     }
   }
 
@@ -320,17 +367,18 @@ export class SqliteRepos {
     unit?: number | null
     lesson?: number | null
     unitTitle?: string | null
+    entryKind?: EntryKind | null
   }): void {
     this.db
       .prepare(
         `
         INSERT OR IGNORE INTO words (
           wordbook_id, spelling, phonetic, meaning,
-          grade, term, unit, lesson, unit_title
+          grade, term, unit, lesson, unit_title, entry_kind
         )
         VALUES (
           @wordbookId, @spelling, @phonetic, @meaning,
-          @grade, @term, @unit, @lesson, @unitTitle
+          @grade, @term, @unit, @lesson, @unitTitle, @entryKind
         )
         `,
       )
@@ -344,7 +392,59 @@ export class SqliteRepos {
         unit: input.unit ?? null,
         lesson: input.lesson ?? null,
         unitTitle: input.unitTitle ?? null,
+        entryKind: input.entryKind ?? null,
       })
+  }
+
+  /** Patch phonetic/meaning for an existing scoped word (seed repairs). */
+  updateWordContent(input: {
+    wordbookId: number
+    spelling: string
+    entryKind?: EntryKind | null
+    grade?: number | null
+    term?: number | null
+    unit?: number | null
+    lesson?: number | null
+    phonetic?: string | null
+    meaning?: string | null
+  }): number {
+    const sets: string[] = []
+    const params: Record<string, string | number | null> = {
+      wordbookId: input.wordbookId,
+      spelling: input.spelling,
+      entryKind: input.entryKind ?? null,
+      grade: input.grade ?? null,
+      term: input.term ?? null,
+      unit: input.unit ?? null,
+      lesson: input.lesson ?? null,
+    }
+    if (input.phonetic !== undefined) {
+      sets.push('phonetic = @phonetic')
+      params.phonetic = input.phonetic
+    }
+    if (input.meaning !== undefined) {
+      sets.push('meaning = @meaning')
+      params.meaning = input.meaning
+    }
+    if (sets.length === 0) {
+      return 0
+    }
+    const result = this.db
+      .prepare(
+        `
+        UPDATE words
+        SET ${sets.join(', ')}
+        WHERE wordbook_id = @wordbookId
+          AND spelling = @spelling
+          AND IFNULL(entry_kind, '') = IFNULL(@entryKind, '')
+          AND IFNULL(grade, 0) = IFNULL(@grade, 0)
+          AND IFNULL(term, 0) = IFNULL(@term, 0)
+          AND IFNULL(unit, 0) = IFNULL(@unit, 0)
+          AND IFNULL(lesson, 0) = IFNULL(@lesson, 0)
+        `,
+      )
+      .run(params)
+    return result.changes
   }
 
   listWordsByBook(
@@ -352,7 +452,7 @@ export class SqliteRepos {
     filter: WordListFilter = {},
   ): WordRow[] {
     const clauses = ['wordbook_id = @wordbookId']
-    const params: Record<string, number> = { wordbookId }
+    const params: Record<string, number | string> = { wordbookId }
 
     if (filter.grade != null) {
       clauses.push('grade = @grade')
@@ -370,12 +470,16 @@ export class SqliteRepos {
       clauses.push('lesson = @lesson')
       params.lesson = filter.lesson
     }
+    if (filter.entryKind != null) {
+      clauses.push('entry_kind = @entryKind')
+      params.entryKind = filter.entryKind
+    }
 
     return this.db
       .prepare(
         `
         SELECT id, wordbook_id, spelling, phonetic, meaning,
-               grade, term, unit, lesson, unit_title
+               grade, term, unit, lesson, unit_title, entry_kind
         FROM words
         WHERE ${clauses.join(' AND ')}
         ORDER BY
@@ -383,18 +487,34 @@ export class SqliteRepos {
           IFNULL(term, 0),
           IFNULL(unit, 0),
           IFNULL(lesson, 0),
+          IFNULL(entry_kind, ''),
           id
         `,
       )
       .all(params) as WordRow[]
   }
 
-  listWrongReviewWords(): WordRow[] {
+  listWrongReviewWords(subject?: Subject | null): WordRow[] {
+    if (subject) {
+      return this.db
+        .prepare(
+          `
+          SELECT w.id, w.wordbook_id, w.spelling, w.phonetic, w.meaning,
+                 w.grade, w.term, w.unit, w.lesson, w.unit_title, w.entry_kind
+          FROM wrong_words ww
+          JOIN words w ON w.id = ww.word_id
+          JOIN wordbooks wb ON wb.id = w.wordbook_id
+          WHERE wb.subject = ?
+          ORDER BY ww.wrong_count DESC, ww.last_wrong_at DESC
+          `,
+        )
+        .all(subject) as WordRow[]
+    }
     return this.db
       .prepare(
         `
         SELECT w.id, w.wordbook_id, w.spelling, w.phonetic, w.meaning,
-               w.grade, w.term, w.unit, w.lesson, w.unit_title
+               w.grade, w.term, w.unit, w.lesson, w.unit_title, w.entry_kind
         FROM wrong_words ww
         JOIN words w ON w.id = ww.word_id
         ORDER BY ww.wrong_count DESC, ww.last_wrong_at DESC
@@ -439,7 +559,22 @@ export class SqliteRepos {
     return row
   }
 
-  listWrongWords(): WrongWordRow[] {
+  listWrongWords(subject?: Subject | null): WrongWordRow[] {
+    if (subject) {
+      return this.db
+        .prepare(
+          `
+          SELECT ww.word_id, ww.wrong_count, ww.last_wrong_at, ww.last_wrong_input,
+                 w.spelling, w.phonetic, w.meaning
+          FROM wrong_words ww
+          JOIN words w ON w.id = ww.word_id
+          JOIN wordbooks wb ON wb.id = w.wordbook_id
+          WHERE wb.subject = ?
+          ORDER BY ww.wrong_count DESC, ww.last_wrong_at DESC
+          `,
+        )
+        .all(subject) as WrongWordRow[]
+    }
     return this.db
       .prepare(
         `

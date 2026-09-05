@@ -10,6 +10,15 @@ describe('VoiceCommandParser.parse', () => {
     expect(VoiceCommandParser.parse('下一个')).toBe('next')
   })
 
+  it('detects previous commands before next fuzzy', () => {
+    expect(VoiceCommandParser.parse('上一个')).toBe('previous')
+    expect(VoiceCommandParser.parse('上个')).toBe('previous')
+    expect(VoiceCommandParser.parse('上一词')).toBe('previous')
+    expect(VoiceCommandParser.parse('上一题')).toBe('previous')
+    expect(VoiceCommandParser.parse('啊上一个')).toBe('previous')
+    expect(VoiceCommandParser.parse('商一个')).toBe('previous')
+  })
+
   it('detects replay commands', () => {
     expect(VoiceCommandParser.parse('重读')).toBe('replay')
     expect(VoiceCommandParser.parse('重新读')).toBe('replay')

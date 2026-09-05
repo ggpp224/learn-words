@@ -5,8 +5,11 @@ import {
   type SessionWord,
 } from '@/domain/DictationSession'
 import { VoiceCommandParser } from '@/domain/VoiceCommandParser'
-import type { WordListFilter } from '@/shared/ipc'
+import type { Subject, WordListFilter } from '@/shared/ipc'
+import { planDictationSpeech } from '@/domain/SpeakContentScope'
+import { prefsForDictationUtterance } from '@/domain/TtsVoicePrefs'
 import { BrowserTtsAdapter } from '@/infrastructure/tts/BrowserTtsAdapter'
+import { useTtsSettingsStore } from '@/store/ttsSettingsStore'
 import {
   LocalKwsRecognizerAdapter,
   type SpeechRecognizerStatus,
@@ -22,6 +25,7 @@ const VOICE_DEBOUNCE_MS = 2000
 type SessionMode = 'wordbook' | 'wrong'
 
 interface DictationStoreState {
+  subject: Subject
   session: DictationSessionState
   answer: string
   showMeaning: boolean
@@ -41,6 +45,7 @@ interface DictationStoreState {
   micMuted: boolean
   busy: boolean
   recognizer: LocalKwsRecognizerAdapter | null
+  setSubject: (subject: Subject) => void
   setAnswer: (value: string) => void
   setShowMeaning: (value: boolean) => void
   startFromWordbook: (
@@ -51,6 +56,7 @@ interface DictationStoreState {
   submitAnswer: () => Promise<void>
   markUnknown: () => Promise<void>
   skipToNext: (reason?: string) => Promise<void>
+  skipToPrevious: (reason?: string) => Promise<void>
   replay: (reason?: string) => Promise<void>
   stop: () => void
   handleVoiceTranscript: (
@@ -68,9 +74,9 @@ function speechHintFor(status: SpeechRecognizerStatus): string | null {
     case 'error':
       return '本地语音识别异常。请用按钮「下一个」'
     case 'listening':
-      return '整句识别中：说完一句后出字；「好了/下一个」切词，「重读/再读一遍」重读'
+      return '整句识别中：说完一句后出字；「好了/下一个」切下一词，「上一个/上个」切上一词，「重读/再读一遍」重读'
     case 'idle':
-      return '朗读结束后会开始听口令；也可点「下一个」'
+      return '朗读结束后会开始听口令；也可点「上一个 / 下一个」'
     default:
       return null
   }
@@ -95,7 +101,33 @@ async function speakCurrent(
   voiceArmed = false
   get().recognizer?.setMuted(true)
   try {
-    await tts.speak(current.spelling, 'en-US')
+    const subject = get().subject
+    const prefs = useTtsSettingsStore.getState().prefsFor(subject)
+    const utterances = planDictationSpeech({
+      subject,
+      spelling: current.spelling,
+      meaning: current.meaning,
+      scope: prefs.speakScope,
+    })
+    if (utterances.length === 0) {
+      set({ feedback: '当前朗读范围无可读内容' })
+    } else {
+      for (let i = 0; i < utterances.length; i += 1) {
+        const utterance = utterances[i]!
+        if (i > 0) {
+          await delay(220)
+        }
+        await tts.speak(utterance.text, utterance.lang, {
+          prefs: prefsForDictationUtterance(
+            subject,
+            utterance.lang,
+            prefs,
+          ),
+          keepPunctuation: utterance.keepPunctuation,
+          cancelPrevious: i === 0,
+        })
+      }
+    }
     const next = DictationSession.reduce(get().session, { type: 'ttsFinished' })
     set({ session: next })
   } catch {
@@ -212,6 +244,7 @@ async function beginSession(
 }
 
 export const useDictationStore = create<DictationStoreState>((set, get) => ({
+  subject: 'en',
   session: DictationSession.createInitialState(),
   answer: '',
   showMeaning: true,
@@ -231,6 +264,10 @@ export const useDictationStore = create<DictationStoreState>((set, get) => ({
   busy: false,
   recognizer: null,
 
+  setSubject(subject) {
+    set({ subject })
+  },
+
   setAnswer(value) {
     set({ answer: value })
   },
@@ -246,7 +283,7 @@ export const useDictationStore = create<DictationStoreState>((set, get) => ({
   },
 
   async startFromWrongBook() {
-    const words = await window.learnWords.listWrongReviewWords()
+    const words = await window.learnWords.listWrongReviewWords(get().subject)
     await beginSession(words, 'wrong', get, set)
   },
 
@@ -272,7 +309,7 @@ export const useDictationStore = create<DictationStoreState>((set, get) => ({
         feedback: `错误，正确答案：${judged.current.spelling}。说「好了/下一个」或点按钮继续`,
       })
     } else {
-      set({ feedback: '正确。说「好了/下一个」或点按钮继续' })
+      set({ feedback: '正确。说「好了/下一个」或「上一个」切词，或点按钮继续' })
     }
   },
 
@@ -322,6 +359,32 @@ export const useDictationStore = create<DictationStoreState>((set, get) => ({
     } else {
       get().recognizer?.stop()
       set({ feedback: '本轮默写结束' })
+    }
+  },
+
+  async skipToPrevious(reason = '已回到上一个') {
+    const { session, busy } = get()
+    if (
+      busy ||
+      (session.phase !== 'awaitingAnswer' &&
+        session.phase !== 'speaking' &&
+        session.phase !== 'judging') ||
+      !session.current
+    ) {
+      return
+    }
+    if (session.currentIndex <= 0) {
+      set({ feedback: '已是第一个' })
+      return
+    }
+    voiceArmed = false
+    set({ busy: true, feedback: reason })
+    tts.cancel()
+    get().recognizer?.setMuted(true)
+    const prev = DictationSession.reduce(session, { type: 'goPrevious' })
+    set({ session: prev, answer: '', busy: false, feedback: reason })
+    if (prev.current) {
+      await speakCurrent(get, set)
     }
   },
 
@@ -416,6 +479,10 @@ export const useDictationStore = create<DictationStoreState>((set, get) => ({
     lastVoiceCommandAt = now
     if (command === 'replay') {
       void get().replay(`语音口令：${raw}`)
+      return
+    }
+    if (command === 'previous') {
+      void get().skipToPrevious(`语音口令：${raw}`)
       return
     }
     void get().skipToNext(`语音口令：${raw}`)

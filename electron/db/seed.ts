@@ -4,6 +4,11 @@ import {
   BNU_PRIMARY_WORDS,
   BNU_WORDBOOK_NAME,
 } from './bnu'
+import {
+  CHINESE_EXPECTED_MIN_COUNT,
+  CHINESE_PRIMARY_WORDS,
+  CHINESE_WORDBOOK_NAME,
+} from './chinese'
 import type { SqliteRepos } from './SqliteRepos'
 
 export function ensureSeedData(repo: SqliteRepos): {
@@ -21,7 +26,12 @@ export function ensureSeedData(repo: SqliteRepos): {
     seeded = true
   }
 
-  return { seeded, wordbookId: bnuId.id || cetId.id }
+  const chineseId = ensureChineseWordbook(repo)
+  if (chineseId.created || chineseId.backfilled) {
+    seeded = true
+  }
+
+  return { seeded, wordbookId: bnuId.id || cetId.id || chineseId.id }
 }
 
 function ensureCetWordbook(repo: SqliteRepos): {
@@ -32,7 +42,7 @@ function ensureCetWordbook(repo: SqliteRepos): {
   if (existing) {
     return { id: existing.id, created: false }
   }
-  const book = repo.createWordbook(SEED_WORDBOOK_NAME, Date.now())
+  const book = repo.createWordbook(SEED_WORDBOOK_NAME, Date.now(), 'en')
   for (const word of SEED_WORDS) {
     repo.insertWord({
       wordbookId: book.id,
@@ -51,7 +61,7 @@ function ensureBnuWordbook(repo: SqliteRepos): {
 } {
   const existing = repo.findWordbookByName(BNU_WORDBOOK_NAME)
   if (!existing) {
-    const book = repo.createWordbook(BNU_WORDBOOK_NAME, Date.now())
+    const book = repo.createWordbook(BNU_WORDBOOK_NAME, Date.now(), 'en')
     insertBnuWords(repo, book.id)
     return { id: book.id, created: true, backfilled: false }
   }
@@ -79,4 +89,73 @@ function insertBnuWords(repo: SqliteRepos, wordbookId: number): void {
       unitTitle: word.unitTitle,
     })
   }
+}
+
+function ensureChineseWordbook(repo: SqliteRepos): {
+  id: number
+  created: boolean
+  backfilled: boolean
+} {
+  const existing = repo.findWordbookByName(CHINESE_WORDBOOK_NAME)
+  if (!existing) {
+    const book = repo.createWordbook(CHINESE_WORDBOOK_NAME, Date.now(), 'zh')
+    insertChineseWords(repo, book.id)
+    return { id: book.id, created: true, backfilled: false }
+  }
+
+  const before = repo.countWordsByBook(existing.id)
+  insertChineseWords(repo, existing.id)
+  repairChineseSeedContent(repo, existing.id)
+  const after = repo.countWordsByBook(existing.id)
+  return {
+    id: existing.id,
+    created: false,
+    backfilled: after > before || before < CHINESE_EXPECTED_MIN_COUNT,
+  }
+}
+
+function insertChineseWords(repo: SqliteRepos, wordbookId: number): void {
+  for (const word of CHINESE_PRIMARY_WORDS) {
+    repo.insertWord({
+      wordbookId,
+      spelling: word.spelling,
+      phonetic: word.phonetic,
+      meaning: word.meaning,
+      grade: word.grade,
+      term: word.term,
+      unit: word.unit,
+      lesson: word.lesson,
+      unitTitle: word.unitTitle,
+      entryKind: word.entryKind,
+    })
+  }
+}
+
+/** Fix misleading glosses / incomplete pinyin already written to local DB. */
+function repairChineseSeedContent(
+  repo: SqliteRepos,
+  wordbookId: number,
+): void {
+  repo.updateWordContent({
+    wordbookId,
+    spelling: '倦',
+    entryKind: 'char',
+    grade: 3,
+    term: 1,
+    unit: 2,
+    lesson: 1,
+    meaning: '疲乏',
+    phonetic: 'juàn',
+  })
+  repo.updateWordContent({
+    wordbookId,
+    spelling: '疲倦',
+    entryKind: 'word',
+    grade: 3,
+    term: 1,
+    unit: 2,
+    lesson: 1,
+    meaning: '疲乏；劳累',
+    phonetic: 'pí juàn',
+  })
 }

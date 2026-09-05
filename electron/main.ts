@@ -57,6 +57,7 @@ function toWord(row: {
   unit: number | null
   lesson: number | null
   unit_title: string | null
+  entry_kind: string | null
 }): Word {
   return {
     id: row.id,
@@ -69,6 +70,10 @@ function toWord(row: {
     unit: row.unit,
     lesson: row.lesson,
     unitTitle: row.unit_title,
+    entryKind:
+      row.entry_kind === 'char' || row.entry_kind === 'word'
+        ? row.entry_kind
+        : null,
   }
 }
 
@@ -77,12 +82,14 @@ function toWordbook(row: {
   name: string
   created_at: number
   word_count: number
+  subject: string
 }): Wordbook {
   return {
     id: row.id,
     name: row.name,
     createdAt: row.created_at,
     wordCount: row.word_count,
+    subject: row.subject === 'zh' ? 'zh' : 'en',
   }
 }
 
@@ -171,9 +178,12 @@ function registerIpc(): void {
     return ensureSeedData(getRepo())
   })
 
-  ipcMain.handle(IpcChannels.wordbookList, () => {
-    return getRepo().listWordbooks().map(toWordbook)
-  })
+  ipcMain.handle(
+    IpcChannels.wordbookList,
+    (_event: IpcMainInvokeEvent, subject?: 'en' | 'zh') => {
+      return getRepo().listWordbooks(subject).map(toWordbook)
+    },
+  )
 
   ipcMain.handle(
     IpcChannels.wordListByBook,
@@ -185,15 +195,19 @@ function registerIpc(): void {
         term?: number | null
         unit?: number | null
         lesson?: number | null
+        entryKind?: 'char' | 'word' | null
       },
     ) => {
       return getRepo().listWordsByBook(wordbookId, filter ?? {}).map(toWord)
     },
   )
 
-  ipcMain.handle(IpcChannels.wordListWrong, () => {
-    return getRepo().listWrongReviewWords().map(toWord)
-  })
+  ipcMain.handle(
+    IpcChannels.wordListWrong,
+    (_event: IpcMainInvokeEvent, subject?: 'en' | 'zh') => {
+      return getRepo().listWrongReviewWords(subject).map(toWord)
+    },
+  )
 
   ipcMain.handle(
     IpcChannels.wrongWordRecord,
@@ -212,9 +226,12 @@ function registerIpc(): void {
     },
   )
 
-  ipcMain.handle(IpcChannels.wrongWordList, () => {
-    return getRepo().listWrongWords().map(toWrongWord)
-  })
+  ipcMain.handle(
+    IpcChannels.wrongWordList,
+    (_event: IpcMainInvokeEvent, subject?: 'en' | 'zh') => {
+      return getRepo().listWrongWords(subject).map(toWrongWord)
+    },
+  )
 
   ipcMain.handle(IpcChannels.speechStart, async () => {
     return kwsService.startListening()

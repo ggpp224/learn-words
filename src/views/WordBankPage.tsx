@@ -1,12 +1,19 @@
 import { useEffect } from 'react'
-import { useWordBankStore } from '@/store/wordBankStore'
+import {
+  CHINESE_WORDBOOK_NAME,
+  useWordBankStore,
+} from '@/store/wordBankStore'
 import { useDictationStore } from '@/store/dictationStore'
+import { useNavStore } from '@/store/navStore'
+import type { EntryKind } from '@/shared/ipc'
 
 interface WordBankPageProps {
   onStartDictation: () => void
 }
 
 const GRADE_LABEL: Record<number, string> = {
+  1: '一年级',
+  2: '二年级',
   3: '三年级',
   4: '四年级',
   5: '五年级',
@@ -49,6 +56,7 @@ function SelectField(props: {
 }
 
 export function WordBankPage({ onStartDictation }: WordBankPageProps) {
+  const subject = useNavStore((s) => s.subject)
   const {
     wordbooks,
     selectedWordbookId,
@@ -70,17 +78,27 @@ export function WordBankPage({ onStartDictation }: WordBankPageProps) {
 
   useEffect(() => {
     void load()
-  }, [load])
+  }, [load, subject])
 
   const selected = wordbooks.find((book) => book.id === selectedWordbookId)
   const scoped = isScopedBook()
+  const isChinese = selected?.name === CHINESE_WORDBOOK_NAME
+  const unitLabel = isChinese
+    ? (n: number) => `第${n}单元`
+    : (n: number) => `Unit ${n}`
+  const lessonLabel = isChinese
+    ? (n: number) => `第${n}课`
+    : (n: number) => `Lesson ${n}`
+  const countUnit = subject === 'zh' ? '字/词' : '词'
 
   return (
     <section className="page">
       <header className="page-header">
-        <h1>词库</h1>
+        <h1>{subject === 'zh' ? '生字词库' : '词库'}</h1>
         <p>
-          选择词库开始默写。北师大词库可按年级、册、单元、课节筛选。
+          {subject === 'zh'
+            ? '选择统编版语文词库，可按年级、册、单元、课节与生字/生词筛选后开始默写。'
+            : '选择词库开始默写。北师大词库可按年级、册、单元、课节筛选。'}
         </p>
       </header>
 
@@ -100,7 +118,9 @@ export function WordBankPage({ onStartDictation }: WordBankPageProps) {
             onClick={() => void selectWordbook(book.id)}
           >
             <span className="wordbook-name">{book.name}</span>
-            <span className="wordbook-meta">{book.wordCount} 词</span>
+            <span className="wordbook-meta">
+              {book.wordCount} {countUnit}
+            </span>
           </button>
         ))}
       </div>
@@ -126,7 +146,7 @@ export function WordBankPage({ onStartDictation }: WordBankPageProps) {
             label="单元"
             value={filter.unit}
             options={availableUnits()}
-            optionLabel={(n) => `Unit ${n}`}
+            optionLabel={unitLabel}
             onChange={(unit) => void setFilter({ unit })}
             disabled={filter.term == null}
           />
@@ -134,14 +154,36 @@ export function WordBankPage({ onStartDictation }: WordBankPageProps) {
             label="课节"
             value={filter.lesson}
             options={availableLessons()}
-            optionLabel={(n) => `Lesson ${n}`}
+            optionLabel={lessonLabel}
             onChange={(lesson) => void setFilter({ lesson })}
             disabled={filter.unit == null}
           />
+          {isChinese && (
+            <label className="filter-field">
+              <span>类型</span>
+              <select
+                value={filter.entryKind ?? ''}
+                onChange={(event) => {
+                  const raw = event.target.value
+                  const entryKind =
+                    raw === 'char' || raw === 'word'
+                      ? (raw as EntryKind)
+                      : null
+                  void setFilter({ entryKind })
+                }}
+              >
+                <option value="">全部</option>
+                <option value="char">生字</option>
+                <option value="word">生词</option>
+              </select>
+            </label>
+          )}
           <button type="button" className="ghost" onClick={() => clearFilter()}>
             重置筛选
           </button>
-          <p className="filter-count">当前范围：{filteredCount} 词</p>
+          <p className="filter-count">
+            当前范围：{filteredCount} {countUnit}
+          </p>
         </div>
       )}
 
@@ -160,7 +202,7 @@ export function WordBankPage({ onStartDictation }: WordBankPageProps) {
             }}
           >
             开始默写「{selected.name}」
-            {scoped ? `（${filteredCount} 词）` : ''}
+            {scoped ? `（${filteredCount} ${countUnit}）` : ''}
           </button>
         </div>
       )}

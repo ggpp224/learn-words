@@ -6,13 +6,16 @@ import {
 } from '../src/shared/ipc'
 
 const api: LearnWordsApi = {
-  listWordbooks: () => ipcRenderer.invoke(IpcChannels.wordbookList),
+  listWordbooks: (subject) =>
+    ipcRenderer.invoke(IpcChannels.wordbookList, subject),
   listWordsByBook: (wordbookId, filter) =>
     ipcRenderer.invoke(IpcChannels.wordListByBook, wordbookId, filter),
-  listWrongReviewWords: () => ipcRenderer.invoke(IpcChannels.wordListWrong),
+  listWrongReviewWords: (subject) =>
+    ipcRenderer.invoke(IpcChannels.wordListWrong, subject),
   recordWrongWord: (wordId, wrongInput) =>
     ipcRenderer.invoke(IpcChannels.wrongWordRecord, wordId, wrongInput ?? null),
-  listWrongWords: () => ipcRenderer.invoke(IpcChannels.wrongWordList),
+  listWrongWords: (subject) =>
+    ipcRenderer.invoke(IpcChannels.wrongWordList, subject),
   ensureSeedData: () => ipcRenderer.invoke(IpcChannels.seedEnsure),
   startLocalSpeech: () => ipcRenderer.invoke(IpcChannels.speechStart),
   stopLocalSpeech: () => ipcRenderer.invoke(IpcChannels.speechStop),

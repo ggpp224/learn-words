@@ -1,16 +1,25 @@
 import { create } from 'zustand'
-import type { Word, Wordbook, WordListFilter } from '@/shared/ipc'
+import type { EntryKind, Subject, Word, Wordbook, WordListFilter } from '@/shared/ipc'
 
 export const BNU_WORDBOOK_NAME = '北师大版小学英语（三年级起点）'
+export const CHINESE_WORDBOOK_NAME = '小学语文：统编版'
 
 const SELECTION_STORAGE_KEY = 'learn-words.wordbank-selection'
 
 interface PersistedSelection {
-  wordbookName: string
-  filter: WordListFilter
+  bySubject: Partial<
+    Record<
+      Subject,
+      {
+        wordbookName: string
+        filter: WordListFilter
+      }
+    >
+  >
 }
 
 interface WordBankState {
+  subject: Subject
   wordbooks: Wordbook[]
   selectedWordbookId: number | null
   words: Word[]
@@ -18,6 +27,7 @@ interface WordBankState {
   filteredCount: number
   loading: boolean
   error: string | null
+  setSubject: (subject: Subject) => Promise<void>
   load: () => Promise<void>
   selectWordbook: (
     id: number,
@@ -47,55 +57,81 @@ function cleanFilter(filter: WordListFilter): WordListFilter {
   if (filter.term != null) cleaned.term = filter.term
   if (filter.unit != null) cleaned.unit = filter.unit
   if (filter.lesson != null) cleaned.lesson = filter.lesson
+  if (filter.entryKind === 'char' || filter.entryKind === 'word') {
+    cleaned.entryKind = filter.entryKind
+  }
   return cleaned
 }
 
-function readPersistedSelection(): PersistedSelection | null {
+function readPersistedSelection(): PersistedSelection {
   try {
     const raw = localStorage.getItem(SELECTION_STORAGE_KEY)
     if (!raw) {
-      return null
+      return { bySubject: {} }
     }
-    const parsed = JSON.parse(raw) as PersistedSelection
-    if (!parsed || typeof parsed.wordbookName !== 'string') {
-      return null
+    const parsed = JSON.parse(raw) as PersistedSelection & {
+      wordbookName?: string
+      filter?: WordListFilter
     }
-    return {
-      wordbookName: parsed.wordbookName,
-      filter: cleanFilter(parsed.filter ?? {}),
+    if (parsed.bySubject && typeof parsed.bySubject === 'object') {
+      return { bySubject: parsed.bySubject }
     }
+    // Legacy single-selection format → treat as English.
+    if (typeof parsed.wordbookName === 'string') {
+      return {
+        bySubject: {
+          en: {
+            wordbookName: parsed.wordbookName,
+            filter: cleanFilter(parsed.filter ?? {}),
+          },
+        },
+      }
+    }
+    return { bySubject: {} }
   } catch {
-    return null
+    return { bySubject: {} }
   }
 }
 
 function writePersistedSelection(selection: PersistedSelection): void {
   try {
-    localStorage.setItem(
-      SELECTION_STORAGE_KEY,
-      JSON.stringify({
-        wordbookName: selection.wordbookName,
-        filter: cleanFilter(selection.filter),
-      }),
-    )
+    localStorage.setItem(SELECTION_STORAGE_KEY, JSON.stringify(selection))
   } catch {
     // ignore quota / private mode
   }
 }
 
 function persistCurrent(get: () => WordBankState): void {
-  const { wordbooks, selectedWordbookId, filter } = get()
+  const { subject, wordbooks, selectedWordbookId, filter } = get()
   const book = wordbooks.find((b) => b.id === selectedWordbookId)
   if (!book) {
     return
   }
-  writePersistedSelection({
+  const all = readPersistedSelection()
+  all.bySubject[subject] = {
     wordbookName: book.name,
-    filter: book.name === BNU_WORDBOOK_NAME ? filter : {},
-  })
+    filter: get().isScopedBook() ? cleanFilter(filter) : {},
+  }
+  writePersistedSelection(all)
+}
+
+function defaultWordbookId(wordbooks: Wordbook[], subject: Subject): number | null {
+  if (subject === 'zh') {
+    return (
+      wordbooks.find((b) => b.name === CHINESE_WORDBOOK_NAME)?.id ??
+      wordbooks[0]?.id ??
+      null
+    )
+  }
+  return (
+    wordbooks.find((b) => b.name === BNU_WORDBOOK_NAME)?.id ??
+    wordbooks[0]?.id ??
+    null
+  )
 }
 
 export const useWordBankStore = create<WordBankState>((set, get) => ({
+  subject: 'en',
   wordbooks: [],
   selectedWordbookId: null,
   words: [],
@@ -104,31 +140,36 @@ export const useWordBankStore = create<WordBankState>((set, get) => ({
   loading: false,
   error: null,
 
+  async setSubject(subject) {
+    if (get().subject === subject && get().wordbooks.length > 0) {
+      return
+    }
+    set({ subject })
+    await get().load()
+  },
+
   async load() {
+    const subject = get().subject
     set({ loading: true, error: null })
     try {
       await window.learnWords.ensureSeedData()
-      const wordbooks = await window.learnWords.listWordbooks()
-      const saved = readPersistedSelection()
+      const wordbooks = await window.learnWords.listWordbooks(subject)
+      const saved = readPersistedSelection().bySubject[subject]
       const selected =
         wordbooks.find((b) => b.name === saved?.wordbookName)?.id ??
-        get().selectedWordbookId ??
-        wordbooks.find((b) => b.name === BNU_WORDBOOK_NAME)?.id ??
-        wordbooks[0]?.id ??
-        null
+        defaultWordbookId(wordbooks, subject)
 
       set({ wordbooks, loading: false })
 
       if (selected == null) {
-        set({ selectedWordbookId: null, words: [], filteredCount: 0 })
+        set({ selectedWordbookId: null, words: [], filteredCount: 0, filter: {} })
         return
       }
 
       await get().selectWordbook(selected, { resetFilter: false })
 
-      const book = get().wordbooks.find((b) => b.id === selected)
       if (
-        book?.name === BNU_WORDBOOK_NAME &&
+        get().isScopedBook() &&
         saved?.filter &&
         Object.keys(saved.filter).length > 0
       ) {
@@ -216,6 +257,7 @@ export const useWordBankStore = create<WordBankState>((set, get) => ({
         term: null,
         unit: null,
         lesson: null,
+        entryKind: null,
       },
       { cascade: false },
     )
@@ -224,7 +266,9 @@ export const useWordBankStore = create<WordBankState>((set, get) => ({
   isScopedBook() {
     const id = get().selectedWordbookId
     const book = get().wordbooks.find((b) => b.id === id)
-    return book?.name === BNU_WORDBOOK_NAME
+    return (
+      book?.name === BNU_WORDBOOK_NAME || book?.name === CHINESE_WORDBOOK_NAME
+    )
   },
 
   availableGrades() {
@@ -267,3 +311,5 @@ export const useWordBankStore = create<WordBankState>((set, get) => ({
     )
   },
 }))
+
+export type { EntryKind }

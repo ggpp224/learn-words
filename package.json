@@ -2,7 +2,7 @@
   "name": "learn-words",
   "version": "0.1.0",
   "private": true,
-  "description": "本地轻量英语单词默写桌面应用",
+  "description": "本地轻量英语 / 语文默写桌面应用",
   "main": "dist-electron/main.js",
   "scripts": {
     "dev": "vite",
