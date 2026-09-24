@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { WordBankPage } from '@/views/WordBankPage'
 import { DictationPage } from '@/views/DictationPage'
 import { WrongBookPage } from '@/views/WrongBookPage'
+import { EnLessonPage } from '@/views/EnLessonPage'
 import { useNavStore, type AppTab } from '@/store/navStore'
 import { useWordBankStore } from '@/store/wordBankStore'
 import { useWrongBookStore } from '@/store/wrongBookStore'
@@ -13,10 +14,17 @@ const SUBJECTS: Array<{ id: Subject; label: string }> = [
   { id: 'zh', label: '语文' },
 ]
 
-const TABS: Array<{ id: AppTab; labelEn: string; labelZh: string }> = [
-  { id: 'wordbank', labelEn: '词库', labelZh: '生字词库' },
-  { id: 'dictation', labelEn: '默写', labelZh: '默写' },
-  { id: 'wrongbook', labelEn: '错词本', labelZh: '错字本' },
+const EN_TABS: Array<{ id: AppTab; label: string }> = [
+  { id: 'wordbank', label: '词库' },
+  { id: 'dictation', label: '默写' },
+  { id: 'dialogue', label: '课文' },
+  { id: 'wrongbook', label: '错词本' },
+]
+
+const ZH_TABS: Array<{ id: AppTab; label: string }> = [
+  { id: 'wordbank', label: '生字词库' },
+  { id: 'dictation', label: '默写' },
+  { id: 'wrongbook', label: '错字本' },
 ]
 
 export function App() {
@@ -41,6 +49,8 @@ export function App() {
     useDictationStore.getState().stop()
     setSubject(next)
   }
+
+  const tabs = subject === 'zh' ? ZH_TABS : EN_TABS
 
   return (
     <div className="app-shell">
@@ -67,7 +77,7 @@ export function App() {
                 </button>
                 {open && (
                   <div className="nav-children">
-                    {TABS.map((child) => (
+                    {tabs.map((child) => (
                       <button
                         key={child.id}
                         type="button"
@@ -76,7 +86,7 @@ export function App() {
                         }
                         onClick={() => setTab(child.id)}
                       >
-                        {subject === 'zh' ? child.labelZh : child.labelEn}
+                        {child.label}
                       </button>
                     ))}
                   </div>
@@ -91,6 +101,8 @@ export function App() {
           <WordBankPage onStartDictation={() => setTab('dictation')} />
         )}
         {tab === 'dictation' && <DictationPage />}
+        {(tab === 'dialogue' || tab === 'shadow' || tab === 'tapread') &&
+          subject === 'en' && <EnLessonPage />}
         {tab === 'wrongbook' && (
           <WrongBookPage onStartReview={() => setTab('dictation')} />
         )}

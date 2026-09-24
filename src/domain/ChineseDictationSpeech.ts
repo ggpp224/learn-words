@@ -1,3 +1,5 @@
+import { isPlaceholderMeaning } from './ChineseImportEnricher'
+
 /**
  * Compose Mandarin speech for the 生字/生词 tip.
  *
@@ -15,7 +17,12 @@ export function composeChineseDictationSpeech(
   }
 
   const gloss = meaning?.trim() ?? ''
-  if (gloss && gloss !== target && gloss.includes(target)) {
+  if (
+    gloss &&
+    !isPlaceholderMeaning(gloss) &&
+    gloss !== target &&
+    gloss.includes(target)
+  ) {
     return `${gloss}的${target}`
   }
 
@@ -29,7 +36,7 @@ export function composeChineseMeaningSpeech(
   meaning: string | null | undefined,
 ): string {
   const gloss = meaning?.trim() ?? ''
-  if (!gloss) {
+  if (!gloss || isPlaceholderMeaning(gloss)) {
     return ''
   }
   if (

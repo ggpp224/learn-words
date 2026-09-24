@@ -31,7 +31,7 @@ export default defineConfig({
           build: {
             outDir: 'dist-electron',
             rollupOptions: {
-              external: ['better-sqlite3', 'sherpa-onnx-node'],
+              external: ['better-sqlite3', 'sherpa-onnx-node', 'sharp'],
             },
           },
         },

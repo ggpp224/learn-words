@@ -4,8 +4,8 @@
 |------|------|
 | 产品 | Learn Words |
 | 对应需求 | [requirements.md](./requirements.md) |
-| 版本 | v0.2（双学科） |
-| 更新日期 | 2026-08-10 |
+| 版本 | v0.3（自定义生字库） |
+| 更新日期 | 2026-09-23 |
 
 ---
 
@@ -138,7 +138,8 @@ wordbooks(
   id INTEGER PK,
   name TEXT UNIQUE,
   created_at INTEGER,
-  subject TEXT DEFAULT 'en'   -- 'en' | 'zh'
+  subject TEXT DEFAULT 'en',   -- 'en' | 'zh'
+  origin TEXT DEFAULT 'seed'   -- 'seed' | 'custom'
 )
 
 words(
@@ -162,6 +163,9 @@ wrong_words(
   last_wrong_input TEXT       -- NULL = 标记「不会」
 )
 ```
+
+- `origin=seed`：内置词库，只读浏览与默写。
+- `origin=custom`：用户生字库；可删（级联 words / wrong_words）；可批量导入。
 
 错词本按学科隔离：列表查询 `JOIN wordbooks` 并 `WHERE subject = ?`。
 
@@ -204,12 +208,29 @@ wrong_words(
 
 关键新增：
 
-- `Subject`、`EntryKind`
-- `Word.entryKind`、`Wordbook.subject`
+- `Subject`、`EntryKind`、`WordbookOrigin`
+- `Word.entryKind`、`Wordbook.subject` / `Wordbook.origin`
 - `WordListFilter.entryKind`
 - 列表类 API 增加可选 `subject?: Subject`
+- 写路径：`wordbook:create` / `wordbook:delete` / `word:importBatch`
+- OCR：`ocr:recognizeMarked`（图片 base64 → Ollama VL 全文 `fullText` + 圈画候选，不自动入库）
 
 Channel 保持既有命名；**不**为语文单独开一套 IPC，避免双轨 API。
+
+### 5.1 本地视觉识字流水线
+
+```
+上传图片 (renderer)
+  → IPC ocr:recognizeMarked
+  → sharp 缩放
+  → OllamaVlEngine（qwen2.5vl:3b /api/chat）
+  → fullText + markedWords
+  → UI：划选生字词 / 确认候选 → word:importBatch
+```
+
+职责：Domain 负责 VL JSON 解析、候选规范化与划选切片；Main 负责读图与 Ollama 调用；View 负责确认编辑与划选交互。
+
+依赖本机 Ollama（`OLLAMA_HOST`、`LEARN_WORDS_OLLAMA_MODEL`）。
 
 ---
 
@@ -245,16 +266,22 @@ TtsSettingsPanel (view)    -- 嵌在默写页工具栏
 
 ```
 侧栏
-├── 英语 ── 词库 / 默写 / 错词本
+├── 英语 ── 词库 / 默写 / 课文（点读·跟读·对话） / 错词本
 └── 语文 ── 生字词库 / 默写 / 错字本
-主区：按 tab 渲染同一组 Page 组件，文案与行为随 subject 变化
+主区：按 tab 渲染 Page；英语课文三种练法共用 `en_scripts` 导入
 ```
 
 设计原则：
 
-- **同一页面组件，学科参数化**，避免 `EnDictationPage` / `ZhDictationPage` 双份 UI。
+- **同一默写页面组件，学科参数化**，避免 `EnDictationPage` / `ZhDictationPage` 双份 UI。
+- **课文**一体：点读（课页预览 + 列表点选朗读）、跟读、对话，同一导入（台词 + 课页）。
 - 学科切换是硬边界：停会话 + 重载列表，保证数据隔离简单可靠。
 
+### 7.1 英语课文剧本
+
+- 表：`en_scripts`、`en_lines`、`en_script_pages`。
+- 导入：`enScript:import` / `enScript:importBook`（整本先清空再写入台词+课页）。
+- 点读：课页预览（`enScript:getPageDataUrl`）+ 列表点选 TTS；跟读：`EnglishShadowScorer`；对话：`ScriptedDialogueSession`。
 ---
 
 ## 8. 扩展指南
@@ -285,10 +312,10 @@ TtsSettingsPanel (view)    -- 嵌在默写页工具栏
 
 | 范围 | 要求 |
 |------|------|
-| Domain | `SpellingJudge`、`WordScopeFilter`、`TtsVoicePrefs.normalize`、口令解析 |
+| Domain | `SpellingJudge`、`WordScopeFilter`、`TtsVoicePrefs.normalize`、口令解析、`RedMarkDetector`、`OcrCandidateNormalizer` |
 | Store 持久化 | nav / tts / wordBank 的读写与默认值 |
 | TTS | 中文文本清洗、语速合成 |
-| DB | 迁移、`subject` 过滤、`entry_kind` 唯一约束（建议补 `electron/db/__tests__`） |
+| DB | 迁移、`subject` 过滤、`entry_kind` 唯一约束、custom 创建/删除/导入 |
 
 测试文件位置遵循：源码旁 `__tests__/`，命名 `<Module>.<Scenario>.test.ts`。
 
@@ -348,6 +375,7 @@ TtsSettingsPanel (view)    -- 嵌在默写页工具栏
 | `src/shared/ipc.ts` | 跨进程契约 |
 | `electron/db/SqliteRepos.ts` | Schema / 迁移 / 查询 |
 | `electron/db/seed.ts` | 种子编排 |
+| `electron/ocr/*` | Ollama 视觉识字编排 |
 | `electron/db/chinese/*` | 统编版语文词表 |
 | `electron/db/bnu/*` | 北师大英语词表 |
 
@@ -358,6 +386,6 @@ TtsSettingsPanel (view)    -- 嵌在默写页工具栏
 1. Wordbook 元数据：`hasScope`、`defaultTtsLang`，去掉名称硬编码。
 2. 默写「严格模式」：隐藏拼音/释义，可选关闭释义朗读。
 3. 错词掌握/清除与复习调度。
-4. 用户导入词库。
+4. 英语自定义词库、导出、云端 VLM 备选。
 5. `SubjectProfile` 注册表（第三学科触发）。
-6. 补齐 DB 迁移与 subject 过滤的自动化测试。
+6. 补齐更多 DB 迁移与 subject 过滤的自动化测试。

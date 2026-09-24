@@ -3,12 +3,27 @@ import { beforeEach, describe, expect, it } from 'vitest'
 const NAV_STORAGE_KEY = 'learn-words.nav'
 
 type Subject = 'en' | 'zh'
-type AppTab = 'wordbank' | 'dictation' | 'wrongbook'
+type AppTab =
+  | 'wordbank'
+  | 'dictation'
+  | 'wrongbook'
+  | 'shadow'
+  | 'dialogue'
+  | 'tapread'
 
 interface PersistedNav {
   subject: Subject
   tab: AppTab
 }
+
+const VALID_TABS: AppTab[] = [
+  'wordbank',
+  'dictation',
+  'wrongbook',
+  'shadow',
+  'dialogue',
+  'tapread',
+]
 
 function readPersistedNav(storage: Storage): PersistedNav | null {
   try {
@@ -19,9 +34,7 @@ function readPersistedNav(storage: Storage): PersistedNav | null {
     const parsed = JSON.parse(raw) as PersistedNav
     if (
       (parsed.subject !== 'en' && parsed.subject !== 'zh') ||
-      (parsed.tab !== 'wordbank' &&
-        parsed.tab !== 'dictation' &&
-        parsed.tab !== 'wrongbook')
+      !VALID_TABS.includes(parsed.tab)
     ) {
       return null
     }

@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import {
   CHINESE_WORDBOOK_NAME,
   useWordBankStore,
@@ -6,6 +6,11 @@ import {
 import { useDictationStore } from '@/store/dictationStore'
 import { useNavStore } from '@/store/navStore'
 import type { EntryKind } from '@/shared/ipc'
+import { MarkedImportModal } from '@/views/MarkedImportModal'
+import {
+  ConfirmDeleteModal,
+  CreateWordbookModal,
+} from '@/views/WordbookModals'
 
 interface WordBankPageProps {
   onStartDictation: () => void
@@ -68,13 +73,21 @@ export function WordBankPage({ onStartDictation }: WordBankPageProps) {
     selectWordbook,
     setFilter,
     clearFilter,
+    createCustomWordbook,
+    deleteSelectedWordbook,
+    importEntries,
     isScopedBook,
+    isCustomBook,
     availableGrades,
     availableTerms,
     availableUnits,
     availableLessons,
   } = useWordBankStore()
   const startFromWordbook = useDictationStore((s) => s.startFromWordbook)
+  const [showCreate, setShowCreate] = useState(false)
+  const [showDelete, setShowDelete] = useState(false)
+  const [showImport, setShowImport] = useState(false)
+  const [importNotice, setImportNotice] = useState<string | null>(null)
 
   useEffect(() => {
     void load()
@@ -82,6 +95,7 @@ export function WordBankPage({ onStartDictation }: WordBankPageProps) {
 
   const selected = wordbooks.find((book) => book.id === selectedWordbookId)
   const scoped = isScopedBook()
+  const custom = isCustomBook()
   const isChinese = selected?.name === CHINESE_WORDBOOK_NAME
   const unitLabel = isChinese
     ? (n: number) => `第${n}单元`
@@ -97,13 +111,26 @@ export function WordBankPage({ onStartDictation }: WordBankPageProps) {
         <h1>{subject === 'zh' ? '生字词库' : '词库'}</h1>
         <p>
           {subject === 'zh'
-            ? '选择统编版语文词库，可按年级、册、单元、课节与生字/生词筛选后开始默写。'
+            ? '可使用统编版词库，或新建自定义生字库：上传圈/划线照片识别后入库，再开始默写。'
             : '选择词库开始默写。北师大词库可按年级、册、单元、课节筛选。'}
         </p>
       </header>
 
       {loading && <p className="muted">加载中…</p>}
       {error && <p className="error">{error}</p>}
+      {importNotice && <p className="ok">{importNotice}</p>}
+
+      {subject === 'zh' && (
+        <div className="actions actions-inline">
+          <button
+            type="button"
+            className="primary"
+            onClick={() => setShowCreate(true)}
+          >
+            新建生字库
+          </button>
+        </div>
+      )}
 
       <div className="wordbook-list">
         {wordbooks.map((book) => (
@@ -117,7 +144,12 @@ export function WordBankPage({ onStartDictation }: WordBankPageProps) {
             }
             onClick={() => void selectWordbook(book.id)}
           >
-            <span className="wordbook-name">{book.name}</span>
+            <span className="wordbook-name">
+              {book.name}
+              {book.origin === 'custom' && (
+                <span className="wordbook-badge">自定义</span>
+              )}
+            </span>
             <span className="wordbook-meta">
               {book.wordCount} {countUnit}
             </span>
@@ -187,6 +219,31 @@ export function WordBankPage({ onStartDictation }: WordBankPageProps) {
         </div>
       )}
 
+      {selected && custom && (
+        <div className="actions actions-inline">
+          <button
+            type="button"
+            className="primary"
+            onClick={() => {
+              setImportNotice(null)
+              setShowImport(true)
+            }}
+          >
+            上传图片识字
+          </button>
+          <button
+            type="button"
+            className="danger"
+            onClick={() => setShowDelete(true)}
+          >
+            删除生字库
+          </button>
+          <p className="filter-count">
+            当前：{filteredCount} {countUnit}
+          </p>
+        </div>
+      )}
+
       {selected && (
         <div className="actions">
           <button
@@ -202,9 +259,41 @@ export function WordBankPage({ onStartDictation }: WordBankPageProps) {
             }}
           >
             开始默写「{selected.name}」
-            {scoped ? `（${filteredCount} ${countUnit}）` : ''}
+            {scoped || custom ? `（${filteredCount} ${countUnit}）` : ''}
           </button>
         </div>
+      )}
+
+      {showCreate && (
+        <CreateWordbookModal
+          onClose={() => setShowCreate(false)}
+          onCreate={async (name) => {
+            await createCustomWordbook(name)
+          }}
+        />
+      )}
+
+      {showDelete && selected && (
+        <ConfirmDeleteModal
+          wordbookName={selected.name}
+          onClose={() => setShowDelete(false)}
+          onConfirm={async () => {
+            await deleteSelectedWordbook()
+          }}
+        />
+      )}
+
+      {showImport && selected && (
+        <MarkedImportModal
+          wordbookName={selected.name}
+          onClose={() => setShowImport(false)}
+          onImport={async (entries) => {
+            const result = await importEntries(entries)
+            setImportNotice(
+              `已入库 ${result.imported} 个，跳过重复 ${result.skipped} 个`,
+            )
+          }}
+        />
       )}
     </section>
   )

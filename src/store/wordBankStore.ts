@@ -38,7 +38,17 @@ interface WordBankState {
     options?: { cascade?: boolean },
   ) => Promise<void>
   clearFilter: () => void
+  createCustomWordbook: (name: string) => Promise<Wordbook>
+  deleteSelectedWordbook: () => Promise<void>
+  importEntries: (
+    entries: Array<{
+      spelling: string
+      entryKind?: EntryKind | null
+      meaning?: string | null
+    }>,
+  ) => Promise<{ imported: number; skipped: number }>
   isScopedBook: () => boolean
+  isCustomBook: () => boolean
   availableGrades: () => number[]
   availableTerms: () => number[]
   availableUnits: () => number[]
@@ -263,12 +273,74 @@ export const useWordBankStore = create<WordBankState>((set, get) => ({
     )
   },
 
+  async createCustomWordbook(name) {
+    set({ loading: true, error: null })
+    try {
+      const book = await window.learnWords.createWordbook(name, 'zh')
+      await get().load()
+      await get().selectWordbook(book.id)
+      set({ loading: false })
+      return book
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : '新建生字库失败'
+      set({ loading: false, error: message })
+      throw error
+    }
+  },
+
+  async deleteSelectedWordbook() {
+    const id = get().selectedWordbookId
+    const book = get().wordbooks.find((b) => b.id === id)
+    if (!book || book.origin !== 'custom') {
+      throw new Error('只能删除自定义生字库')
+    }
+    set({ loading: true, error: null })
+    try {
+      await window.learnWords.deleteWordbook(book.id)
+      set({ selectedWordbookId: null, words: [], filteredCount: 0 })
+      await get().load()
+      set({ loading: false })
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : '删除生字库失败'
+      set({ loading: false, error: message })
+      throw error
+    }
+  },
+
+  async importEntries(entries) {
+    const id = get().selectedWordbookId
+    const book = get().wordbooks.find((b) => b.id === id)
+    if (!book || book.origin !== 'custom') {
+      throw new Error('只能向自定义生字库导入')
+    }
+    set({ loading: true, error: null })
+    try {
+      const result = await window.learnWords.importWords(book.id, entries)
+      await get().selectWordbook(book.id, { resetFilter: false })
+      set({ loading: false })
+      return result
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : '导入失败'
+      set({ loading: false, error: message })
+      throw error
+    }
+  },
+
   isScopedBook() {
     const id = get().selectedWordbookId
     const book = get().wordbooks.find((b) => b.id === id)
     return (
       book?.name === BNU_WORDBOOK_NAME || book?.name === CHINESE_WORDBOOK_NAME
     )
+  },
+
+  isCustomBook() {
+    const id = get().selectedWordbookId
+    const book = get().wordbooks.find((b) => b.id === id)
+    return book?.origin === 'custom'
   },
 
   availableGrades() {

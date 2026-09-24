@@ -1,9 +1,24 @@
 import { create } from 'zustand'
 import type { Subject } from '@/shared/ipc'
 
-export type AppTab = 'wordbank' | 'dictation' | 'wrongbook'
+export type AppTab =
+  | 'wordbank'
+  | 'dictation'
+  | 'wrongbook'
+  | 'shadow'
+  | 'dialogue'
+  | 'tapread'
 
 const NAV_STORAGE_KEY = 'learn-words.nav'
+
+const ALL_TABS: AppTab[] = [
+  'wordbank',
+  'dictation',
+  'wrongbook',
+  'shadow',
+  'dialogue',
+  'tapread',
+]
 
 interface PersistedNav {
   subject: Subject
@@ -17,6 +32,10 @@ interface NavState {
   setTab: (tab: AppTab) => void
 }
 
+function isAppTab(value: unknown): value is AppTab {
+  return typeof value === 'string' && ALL_TABS.includes(value as AppTab)
+}
+
 function readPersistedNav(): PersistedNav | null {
   try {
     const raw = localStorage.getItem(NAV_STORAGE_KEY)
@@ -26,9 +45,7 @@ function readPersistedNav(): PersistedNav | null {
     const parsed = JSON.parse(raw) as PersistedNav
     if (
       (parsed.subject !== 'en' && parsed.subject !== 'zh') ||
-      (parsed.tab !== 'wordbank' &&
-        parsed.tab !== 'dictation' &&
-        parsed.tab !== 'wrongbook')
+      !isAppTab(parsed.tab)
     ) {
       return null
     }
@@ -46,19 +63,37 @@ function writePersistedNav(nav: PersistedNav): void {
   }
 }
 
+function tabForSubject(subject: Subject, tab: AppTab): AppTab {
+  if (
+    subject === 'zh' &&
+    (tab === 'shadow' || tab === 'dialogue' || tab === 'tapread')
+  ) {
+    return 'wordbank'
+  }
+  // Legacy: 跟读 / 点读 已并入「课文」
+  if (tab === 'tapread' || tab === 'shadow') {
+    return 'dialogue'
+  }
+  return tab
+}
+
 const saved = typeof localStorage !== 'undefined' ? readPersistedNav() : null
 
 export const useNavStore = create<NavState>((set, get) => ({
   subject: saved?.subject ?? 'en',
-  tab: saved?.tab ?? 'wordbank',
+  tab: saved
+    ? tabForSubject(saved.subject, saved.tab)
+    : 'wordbank',
 
   setSubject(subject) {
-    set({ subject })
-    writePersistedNav({ subject, tab: get().tab })
+    const tab = tabForSubject(subject, get().tab)
+    set({ subject, tab })
+    writePersistedNav({ subject, tab })
   },
 
   setTab(tab) {
-    set({ tab })
-    writePersistedNav({ subject: get().subject, tab })
+    const next = tabForSubject(get().subject, tab)
+    set({ tab: next })
+    writePersistedNav({ subject: get().subject, tab: next })
   },
 }))

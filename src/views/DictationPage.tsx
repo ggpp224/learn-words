@@ -369,7 +369,14 @@ export function DictationPage() {
               {showMeaning && (
                 <GlossRevealRow
                   label="释义"
-                  value={session.current.meaning}
+                  value={
+                    session.current.meaning?.trim() &&
+                    !/^（(自定义|待补充释义)）$/.test(
+                      session.current.meaning.trim(),
+                    )
+                      ? session.current.meaning
+                      : '（暂无释义）'
+                  }
                   revealed={meaningRevealed}
                   onToggle={() => setMeaningRevealed((v) => !v)}
                 />

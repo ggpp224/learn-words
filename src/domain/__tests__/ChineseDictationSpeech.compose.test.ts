@@ -32,4 +32,9 @@ describe('composeChineseMeaningSpeech', () => {
     expect(composeChineseMeaningSpeech('释义是旧前缀')).toBe('它的意思是旧前缀')
     expect(composeChineseMeaningSpeech('  ')).toBe('')
   })
+
+  it('skips placeholder meanings', () => {
+    expect(composeChineseMeaningSpeech('（自定义）')).toBe('')
+    expect(composeChineseMeaningSpeech('（待补充释义）')).toBe('')
+  })
 })
